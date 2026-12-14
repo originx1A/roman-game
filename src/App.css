@@ -3661,7 +3661,6 @@ body > div[style*="z-index"][style*="fixed"] > a[href*="netlify"] {
   /* The site link's label ("Visit romansgame.com") is wider than one grid
      column, so it clipped at the left edge on phones. Both home links take
      the full row instead — stacked, full-width, nothing cut off. */
-  grid-column: 1 / -1;
 }
 /* Back to the game hub — same row-button pattern as the site link. */
 .home-hub-link {
@@ -3671,8 +3670,9 @@ body > div[style*="z-index"][style*="fixed"] > a[href*="netlify"] {
   gap: 0.45rem;
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
-  grid-column: 1 / -1;
 }
+.home-nav-links { display:flex; justify-content:center; gap:.5rem; flex-wrap:wrap; margin-top:.5rem; }
+.home-nav-links .btn { width:auto; padding:.45rem 1.1rem; border-radius:999px; font-size:.84rem; min-height:44px; }
 .home-site-icon {
   flex-shrink: 0;
 }

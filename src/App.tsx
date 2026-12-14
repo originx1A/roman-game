@@ -3049,6 +3049,8 @@ export default function App() {
               </button>
               <CloudScoresButton />
               <UnseenCardTile records={records} />
+            </div>
+            <div className="home-nav-links">
               {/* 9.32-j: the way back to the main site, on the home screen itself (Tony 2026-11-07).
                   Until now the only romansgame.com link in the game sat on the win screen, so a
                   player who hadn't just won had no way out. Same globe-link pattern as the win
@@ -3147,9 +3149,6 @@ export default function App() {
             </div>
           </section>
           <div className="home-foot">
-            <a className="home-foot-link" href="https://romansgame.com" target="_blank" rel="noopener" onClick={(e) => { e.preventDefault(); openWebsite('https://romansgame.com'); }}>
-              ⊖ Visit romansgame.com
-            </a>
             {/* 9.33-a11: the build tag lives on Home too — Tony must be able to read
                 which build he is looking at without entering a board. */}
             <div className="home-build">{BUILD_TAG}</div>
