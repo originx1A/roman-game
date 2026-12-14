@@ -264,6 +264,7 @@
         </div>
       </div>
 
+      <div id="hub-profiles" hidden style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 14px"></div>
       <p class="sponsor-credit" id="sponsor-credit" role="note">Sponsored by <a href="https://payhip.com/NorthroomDigital">Northroom Digital</a>.</p>
 
       <h2 class="section">Start with the original</h2>
@@ -544,6 +545,46 @@
     var NAME_KEY = 'rg.hub.displayName';
     var LIB_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/+esm';
 
+
+    /* One login everywhere (Tony Dec 13): shared .romansgame.com cookie
+       carries refresh token + selected profile. Signed in on the main
+       site = signed in here, no second login. Direct here = same family
+       sign-in + profiles as romansgame.com/account/. */
+    function cookieGet(n){var m=document.cookie.match(new RegExp("(?:^|; )"+n+"=([^;]*)"));return m?decodeURIComponent(m[1]):null;}
+    function cookieSet(n,v){document.cookie=n+"="+encodeURIComponent(v)+"; Domain=.romansgame.com; Path=/; Max-Age=2592000; Secure; SameSite=Lax";}
+    function cookieClear(n){document.cookie=n+"=; Domain=.romansgame.com; Path=/; Max-Age=0; Secure; SameSite=Lax";}
+    function syncSharedCookie(sess){
+      if(sess&&sess.refresh_token)cookieSet('rg_shared_rt',sess.refresh_token);
+      try{var pr=window.localStorage.getItem('rg-current-profile');if(pr)cookieSet('rg_shared_profile',pr);}catch(e){}
+    }
+    function renderProfiles(sess){
+      var box=document.getElementById('hub-profiles');if(!box)return;
+      var meta=sess&&sess.user&&sess.user.user_metadata;
+      var profiles=(meta&&Array.isArray(meta.rg_profiles))?meta.rg_profiles:[];
+      if(!sess||!profiles.length){box.hidden=true;box.innerHTML='';return;}
+      var cur=null;try{cur=window.localStorage.getItem('rg-current-profile');}catch(e){}
+      if(!cur){cur=cookieGet('rg_shared_profile');if(cur)try{window.localStorage.setItem('rg-current-profile',cur);}catch(e){}}
+      box.hidden=false;
+      box.innerHTML='<strong style="color:var(--ink)">Who is playing?</strong>'+profiles.map(function(pr){
+        var sel=String(pr.id)===String(cur);
+        return '<button type="button" data-profile="'+esc(pr.id)+'" style="min-height:44px;padding:8px 16px;border-radius:999px;cursor:pointer;font:inherit;font-weight:700;'+(sel?'background:var(--gold);color:var(--gold-ink);border:2px solid var(--gold)':'background:var(--bg-soft);color:var(--ink);border:1px solid var(--card-edge)')+'">'+esc(pr.name||'Profile')+'</button>';
+      }).join('');
+      box.querySelectorAll('[data-profile]').forEach(function(b){b.addEventListener('click',function(){
+        try{window.localStorage.setItem('rg-current-profile',b.dataset.profile);}catch(e){}
+        cookieSet('rg_shared_profile',b.dataset.profile);renderProfiles(sess);
+      });});
+    }
+    function restoreFromSharedCookie(client){
+      var rt=cookieGet('rg_shared_rt');if(!rt||!client)return Promise.resolve(null);
+      return client.auth.refreshSession({refresh_token:rt}).then(function(res){
+        var sess=res&&res.data?res.data.session:null;
+        if(sess){syncSharedCookie(sess);
+          var pr=cookieGet('rg_shared_profile');
+          if(pr)try{window.localStorage.setItem('rg-current-profile',pr);}catch(e){}}
+        return sess;
+      }).catch(function(){return null;});
+    }
+
     var sheet = document.getElementById('hub-auth-sheet');
     var card = document.getElementById('hub-auth-card');
     var panelBtn = document.getElementById('hub-signin-btn');
@@ -647,7 +688,7 @@
     function landSession(client, s) {
       if (!client || !s || !s.access_token || !s.refresh_token) return Promise.resolve(false);
       return client.auth.setSession({ access_token: s.access_token, refresh_token: s.refresh_token })
-        .then(function (res) { return !res.error; })
+        .then(function (res) { if(!res.error)syncSharedCookie(s); return !res.error; })
         .catch(function () { return false; });
     }
     function probeSession(accessToken) {
@@ -777,7 +818,18 @@
         if (!client) { renderPanel(); return; }
         return client.auth.getSession().then(function (res) {
           var s = res && res.data ? res.data.session : null;
-          if (!s || !s.access_token) { displayName = ''; authKind = null; renderPanel(); return; }
+          if (!s || !s.access_token) {
+            return restoreFromSharedCookie(client).then(function (restored) {
+              if (!restored) { displayName = ''; authKind = null; renderPanel(); renderProfiles(null); return; }
+              syncSharedCookie(restored); renderProfiles(restored);
+              return probeSession(restored.access_token).then(function (probe) {
+                if (probe && probe.player_name) rememberName(probe.player_name);
+                else if (restored.user && restored.user.email) rememberName(String(restored.user.email).split('@')[0]);
+                authKind = 'password'; renderPanel();
+              });
+            });
+          }
+          syncSharedCookie(s); renderProfiles(s);
           return probeSession(s.access_token).then(function (probe) {
             if (probe) {
               if (probe.player_name) { rememberName(probe.player_name); authKind = 'password'; }
@@ -830,13 +882,13 @@
       setBusy(form, true);
       getSupabase().then(function (client) {
         if (!client) throw new Error('Could not load the sign-in service. Check your connection and try again.');
-        var payload = { name: name, password: pass, stay_signed_in: true };
-        if (cap.token) payload.captcha_token = cap.token;
-        return api('/api/auth/signin', payload).then(function (out) {
-          if (out && out.ok && out.session) {
+        var payload = { action: 'signin', identifier: name, password: pass };
+        if (cap.token) payload.captchaToken = cap.token;
+        return api('/.netlify/functions/family-account', payload).then(function (out) {
+          if (out && out.session) {
             return landSession(client, out.session).then(function (landed) {
               if (!landed) throw new Error('Could not save the sign-in on this device. Try again.');
-              rememberName(out.display_name || out.player_name || name);
+              rememberName(out.accountName || name);
               authKind = 'password';
               clearCaptcha();
               return refreshSignedInUI().then(function () { showScreen('account'); });
@@ -1106,7 +1158,7 @@
         getSupabase().then(function (client) {
           if (client) return client.auth.signOut({ scope: 'local' }).catch(function () {});
         }).finally(function () {
-          rememberName('');
+          rememberName(''); cookieClear('rg_shared_rt'); cookieClear('rg_shared_profile'); renderProfiles(null);
           authKind = null;
           closeSheet();
           renderPanel();
@@ -1128,7 +1180,7 @@
       var go = ev.target.closest('[data-goto]');
       if (!go) return;
       // From the chooser, "Sign in" checks the website first (bridge).
-      if (go.dataset.goto === 'signin' && currentScreen === 'start') { goBridge(); return; }
+      if (go.dataset.goto === 'signin' && currentScreen === 'start') { showScreen('signin'); return; }
       showScreen(go.dataset.goto);
     });
     document.addEventListener('keydown', function (ev) {
