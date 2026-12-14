@@ -842,10 +842,10 @@
               return refreshSignedInUI().then(function () { showScreen('account'); });
             });
           }
-          if (out && (out.code === 'turnstile_required' || out.code === 'captcha_failed')) {
-            return askCaptcha(out.code === 'captcha_failed' ? 'That check didn’t pass — try again.' : 'Please prove you’re a person and try again.');
+          if (out && (out.code === 'turnstile_required' || out.code === 'captcha_failed' || out.error === 'captcha')) {
+            return askCaptcha('One more step — prove you’re a person, then tap Sign in again.');
           }
-          showErr('signin', authErrorMessage(out));
+          showErr('signin', (out && out.message) || authErrorMessage(out));
         });
       }).catch(function (e) { showErr('signin', authErrorMessage(e)); })
         .finally(function () { setBusy(form, false); });
